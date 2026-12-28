@@ -226,13 +226,13 @@ var LINK = /^(https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec)\?k=(\w+)$/
 var link = null, seq = 0;
 var LOST = '연결에 실패했어요. 인터넷을 확인하고 다시 해 주세요.', WRONG = '링크가 올바르지 않아요.';
 function call(fn, data, on) {
-  var to = on || link, stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, fn === 'label' ? 170000 : 60000);
+  var to = on || link, stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, fn === 'label' ? 240000 : 60000);
   return fetch(to[1], { method:'POST', body: JSON.stringify(Object.assign({}, data, { k: to[2], fn: fn })), credentials:'omit', signal: stop.signal })
     .then(function (r) { return r.json(); })
     .then(function (r) {
       // 다른 앱의 링크를 넣으면 와인 목록이 오지 않는다.
       if (r.error === 'link' || (fn === 'list' && !r.error && !r.wines)) { var e = new Error(WRONG); e.link = true; throw e; }
-      if (r.error) { var x = new Error(/[가-힣]/.test(r.error) ? r.error : LOST); x.busy = r.busy; throw x; }
+      if (r.error) { var x = new Error(/[가-힣]/.test(r.error) ? r.error : '구글 쪽에서 오류가 났어요. 다시 해 주세요.'); x.busy = r.busy; throw x; }
       return r;
     }, function () { throw new Error(LOST); })
     .finally(function () { clearTimeout(timer); });
@@ -864,6 +864,10 @@ function readMany() {
       var names = {}; wines.concat(bulk.rows).forEach(function (x) { if (x.name) names[x.name + (x.orig ? ' (' + x.orig + ')' : '')] = 1; });
       return call('label', { image: raw(p.data), names: Object.keys(names).slice(-80) });
     }).then(function (x) { r.rough = x.rough; return x.labels; }, function (e) {
+      if (e.message === LOST && tries < 2 && !bulk.stop) {
+        bulk.note = '연결이 잠깐 끊겨서 다시 하는 중이에요. (' + n + ' / ' + todo.length + ')'; bulkBar();
+        return wait(BULK.lost).then(function () { if (bulk.stop) throw e; return one(r, tries + 1); });
+      }
       if (e.busy && tries < 2 && !bulk.stop) {
         bulk.note = '구글이 잠깐 쉬었다 하라고 해서 기다리는 중이에요. (' + n + ' / ' + todo.length + ')'; bulkBar();
         return wait(tries ? BULK.long : BULK.short).then(function () { if (bulk.stop) throw e; return one(r, tries + 1); });
@@ -891,10 +895,10 @@ function readMany() {
     });
   }, Promise.resolve()).then(function () { bulk.note = bulk.stop ? '멈췄어요. 읽은 것은 남아 있어요.' : '다 읽었어요. 틀린 곳을 고친 뒤 등록해 주세요.'; }, function (e) {
     todo.forEach(function (r) { r.now = false; });
-    bulk.note = ''; bulk.bad = e.busy ? '오늘 무료로 읽을 수 있는 횟수를 다 쓴 것 같아요. 읽은 것부터 등록하고, 나머지는 내일 같은 사진을 다시 골라 이어서 하면 돼요.' : e.message;
+    bulk.note = ''; bulk.bad = e.message === LOST ? '연결이 자꾸 끊겨서 멈췄어요. 읽은 것은 남아 있으니, 라벨 읽기를 다시 누르면 이어서 해요.' : e.busy ? '오늘 무료로 읽을 수 있는 횟수를 다 쓴 것 같아요. 읽은 것부터 등록하고, 나머지는 내일 같은 사진을 다시 골라 이어서 하면 돼요.' : e.message;
   }).then(function () { bulk.busy = ''; bulkBar(); if (lock) lock.release(); });
 }
-var BULK = { gap: 4500, short: 20000, long: 60000 };
+var BULK = { lost: 5000, gap: 4500, short: 20000, long: 60000 };
 
 function saveMany() {
   var total = plan().groups.length, n = 0, over = 0;
