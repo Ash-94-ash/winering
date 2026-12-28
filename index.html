@@ -890,7 +890,11 @@ function readMany() {
       return null; // 이 사진만 못 읽은 것이므로 이름을 비워 두고 넘어간다
     });
   }
-  function wait(ms) { return ms <= 0 || bulk.stop ? Promise.resolve() : pause(Math.min(ms, 500)).then(function () { return wait(ms - 500); }); }
+  // 창이 가려지면 크롬이 타이머를 늦추므로, 센 횟수가 아니라 실제 시계로 잰다.
+  function wait(ms) {
+    var end = Date.now() + ms;
+    return (function tick() { var left = end - Date.now(); return left <= 0 || bulk.stop ? Promise.resolve() : pause(Math.min(left, 500)).then(tick); })();
+  }
   todo.reduce(function (before, r) {
     return before.then(function () {
       if (bulk.stop || r.gone) return;
