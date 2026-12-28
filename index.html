@@ -225,8 +225,8 @@ function both(g) { return !!(g.her && g.him && g.her.again && g.him.again); }
 var LINK = /^(https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec)\?k=(\w+)$/;
 var link = null, seq = 0;
 var LOST = '연결에 실패했어요. 인터넷을 확인하고 다시 해 주세요.', WRONG = '링크가 올바르지 않아요.';
-function call(fn, data, on) {
-  var to = on || link, stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, fn === 'label' ? 240000 : 60000);
+function call(fn, data, on, limit) {
+  var to = on || link, stop = new AbortController(), timer = setTimeout(function () { late = true; stop.abort(); }, limit || 60000), late = false;
   return fetch(to[1], { method:'POST', body: JSON.stringify(Object.assign({}, data, { k: to[2], fn: fn })), credentials:'omit', signal: stop.signal })
     .then(function (r) { return r.json(); })
     .then(function (r) {
@@ -234,7 +234,7 @@ function call(fn, data, on) {
       if (r.error === 'link' || (fn === 'list' && !r.error && !r.wines)) { var e = new Error(WRONG); e.link = true; throw e; }
       if (r.error) { var x = new Error(/[가-힣]/.test(r.error) ? r.error : '구글 쪽에서 오류가 났어요. 다시 해 주세요.'); x.busy = r.busy; throw x; }
       return r;
-    }, function () { throw new Error(LOST); })
+    }, function () { var e = new Error(LOST); e.late = late; throw e; })
     .finally(function () { clearTimeout(timer); });
 }
 function take(r) {
@@ -245,6 +245,19 @@ function take(r) {
 function save(fn, data) {
   seq++;
   return call(fn, data).then(function (r) { seq++; take(r); keep('winering-state', JSON.stringify(r)); });
+}
+// 라벨 읽기: 정확한 모델부터 하나씩 써 본다. 정한 시간 안에 답이 없으면 끊고 다음 모델로 가며, 그 모델은 10분 쉰다.
+var SLOW = {}, LABEL = { last: 3, cap: 45000, lastCap: 90000, rest: 600000 };
+function askLabel(image, names, i) {
+  i = i || 0;
+  while (i < LABEL.last && SLOW[i] > Date.now()) i++;
+  return call('label', { image: image, names: names, only: i }, null, i < LABEL.last ? LABEL.cap : LABEL.lastCap).then(function (r) {
+    return r.next ? askLabel(image, names, i + 1) : r;
+  }, function (e) {
+    if (!e.late || i >= LABEL.last) throw e;
+    SLOW[i] = Date.now() + LABEL.rest;
+    return askLabel(image, names, i + 1);
+  });
 }
 // 새로 불러오기. 그사이 무언가 저장했거나 창을 열었으면 버린다.
 function refresh() {
@@ -604,7 +617,7 @@ function mainPhoto(d, err, ui) {
   var note = h('p', { text:'이 사진을 구글 AI에 보내 이름과 품종을 채워요.' });
   var btn = h('button', { type:'button', text:'라벨 읽기', onclick: function () {
     var p = d.photo, mine = sheetNo; btn.disabled = true; btn.textContent = '읽는 중…'; err.textContent = '';
-    call('label', { image: raw(p.data) }).then(function (r) {
+    askLabel(raw(p.data)).then(function (r) {
       if (mine !== sheetNo || p !== d.photo) return;
       if (!r.label.name) { note.textContent = '라벨을 읽지 못했어요. 글씨가 잘 보이게 다시 찍거나 직접 적어 주세요.'; return; }
       Object.keys(r.label).forEach(function (k) { if (r.label[k] && ui[k]) ui[k](r.label[k]); });
@@ -862,7 +875,7 @@ function readMany() {
   function one(r, tries) {
     return shrink(r.file).then(function (p) {
       var names = {}; wines.concat(bulk.rows).forEach(function (x) { if (x.name) names[x.name + (x.orig ? ' (' + x.orig + ')' : '')] = 1; });
-      return call('label', { image: raw(p.data), names: Object.keys(names).slice(-80) });
+      return askLabel(raw(p.data), Object.keys(names).slice(-80));
     }).then(function (x) { r.rough = x.rough; return x.labels; }, function (e) {
       if (e.message === LOST && tries < 2 && !bulk.stop) {
         bulk.note = '연결이 잠깐 끊겨서 다시 하는 중이에요. (' + n + ' / ' + todo.length + ')'; bulkBar();
