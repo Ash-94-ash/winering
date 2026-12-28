@@ -139,7 +139,8 @@
   .row { display:grid; grid-template-columns:64px 1fr 36px; gap:8px 10px; align-items:center; background:#fff; border:1px solid var(--line); border-radius:16px; padding:10px; margin-top:10px; }
   .row .th { width:64px; height:64px; padding:0; border-radius:12px; overflow:hidden; } .row .th img { width:100%; height:100%; object-fit:cover; display:block; }
   .row .rb { display:contents; } .row .rb input, .row .rb select { font-size:16px; min-height:44px; padding:0 10px; width:100%; min-width:0; }
-  .row .rb > input { grid-column:2; grid-row:1; } .row .two { grid-column:1 / -1; display:flex; gap:8px; } .row .two:first-child { grid-column:2; grid-row:1; }
+  .row .lb { grid-column:2; grid-row:1; font-size:13px; line-height:1.4; } .row .rb > input { grid-column:1 / -1; }
+  .orig { color:var(--sub); font-size:13px; margin-bottom:4px; } .row .two { grid-column:1 / -1; display:flex; gap:8px; } .row .two:first-child { grid-column:2; grid-row:1; }
   .row .two input { flex:1.5; } .row .two select { flex:1; }
   .row .st { grid-column:1 / -1; font-size:12px; color:var(--sub); } .row .st:empty { display:none; }
   .row .pk { grid-column:1 / -1; justify-self:start; min-height:36px; font-size:13px; padding:0 14px; border-radius:18px; } .row .pk[aria-pressed=true] { background:#fbe4e8; font-weight:600; }
@@ -225,7 +226,7 @@ var LINK = /^(https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec)\?k=(\w+)$/
 var link = null, seq = 0;
 var LOST = '연결에 실패했어요. 인터넷을 확인하고 다시 해 주세요.', WRONG = '링크가 올바르지 않아요.';
 function call(fn, data, on) {
-  var to = on || link, stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, 60000);
+  var to = on || link, stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, fn === 'label' ? 170000 : 60000);
   return fetch(to[1], { method:'POST', body: JSON.stringify(Object.assign({}, data, { k: to[2], fn: fn })), credentials:'omit', signal: stop.signal })
     .then(function (r) { return r.json(); })
     .then(function (r) {
@@ -396,7 +397,7 @@ function drawWines() {
   chips.scrollLeft = at;
 
   var shown = wines.filter(function (w) {
-    var words = [w.name, TYPES[w.type], w.grape, w.country];
+    var words = [w.name, w.orig, TYPES[w.type], w.grape, w.country];
     w.logs.forEach(function (g) { words.push(g.shop, g.place, g.food); });
     return (filter === 'all' || (filter === 'both' ? both(last(w)) : filter === 'todo' ? waiting(w) : w.type === filter)) && hit(words);
   });
@@ -414,7 +415,7 @@ function drawWines() {
 
 function drawWishes() {
   var box = $('wishes'); box.textContent = '';
-  var shown = wishes.filter(function (x) { return hit([x.name, TYPES[x.type], x.shop, x.memo]); }).reverse();
+  var shown = wishes.filter(function (x) { return hit([x.name, x.orig, TYPES[x.type], x.shop, x.memo]); }).reverse();
   shown.forEach(function (x) {
     box.append(h('div', { cls:'wish' },
       h('button', { cls:'open', onclick: function () { show(function () { wishForm(x); }); } }, picture(x),
@@ -535,8 +536,8 @@ function detail(id, stay) {
   var w = wineOf(id), y = dlg.scrollTop, s = $('sheet');
   if (!w) { hide(); return; }
   sheetNo++; s.textContent = '';
-  s.append(nav('', '닫기', hide, '수정', function () { wineForm(w); }), picture(w, 'big'), h('h2', { cls:'title', text: w.name }),
-    h('p', { cls:'meta', text: [TYPES[w.type], w.grape, w.country].filter(Boolean).join(' · ') }));
+  s.append.apply(s, [nav('', '닫기', hide, '수정', function () { wineForm(w); }), picture(w, 'big'), h('h2', { cls:'title', text: w.name }), w.orig ? h('p', { cls:'orig', lang:'en', text: w.orig }) : null,
+    h('p', { cls:'meta', text: [TYPES[w.type], w.grape, w.country].filter(Boolean).join(' · ') })].filter(Boolean));
   // 여러 번 마셨으면 점수가 어떻게 달라졌는지 보여 준다. 아직 볼 수 없는 상대 점수는 뺀다.
   if (w.logs.length > 1) {
     var flow = h('div', { cls:'flow' });
@@ -608,7 +609,7 @@ function mainPhoto(d, err, ui) {
       if (!r.label.name) { note.textContent = '라벨을 읽지 못했어요. 글씨가 잘 보이게 다시 찍거나 직접 적어 주세요.'; return; }
       Object.keys(r.label).forEach(function (k) { if (r.label[k] && ui[k]) ui[k](r.label[k]); });
       if (ui.open) ui.open();
-      note.textContent = '채웠어요. 틀린 곳이 없는지 확인해 주세요.';
+      note.textContent = (r.label.orig ? '라벨: ' + r.label.orig + '. ' : '') + '틀린 곳이 없는지 확인해 주세요.';
     }).catch(function (e) { if (mine === sheetNo && p === d.photo) note.textContent = e.message; })
       .finally(function () { btn.disabled = false; btn.textContent = '라벨 읽기'; });
   } });
@@ -647,9 +648,9 @@ function plain(d, photo) { return Object.assign({}, d, { photo: photo, logs: und
 function newForm(wish) {
   var err = errLine(), ui = {}, draft = blank(), me = who, photos = [];
   var d = { id: newId(), name:'', type:'red', photo: null }, g = { id: newId(), date: today() };
-  if (wish) { d.name = wish.name; d.type = wish.type; d.photo = wish.photo ? { ref: wish.photo } : null; g.shop = wish.shop; }
+  if (wish) { d.name = wish.name; d.orig = wish.orig; d.type = wish.type; d.photo = wish.photo ? { ref: wish.photo } : null; g.shop = wish.shop; }
   var more = h('details', {}, h('summary', { text:'더 적기' }));
-  [field(d, 'grape', '품종', null, ui), field(d, 'country', '나라', null, ui)].concat(logFields(g)).forEach(function (x) { more.append(x); });
+  [field(d, 'orig', '라벨에 적힌 이름', null, ui), field(d, 'grape', '품종', null, ui), field(d, 'country', '나라', null, ui)].concat(logFields(g)).forEach(function (x) { more.append(x); });
   if (wish && wish.shop) more.open = true;
   ui.open = function () { more.open = true; };
   sheetForm('와인 기록하기', '닫기', hide, [mainPhoto(d, err, ui), field(d, 'name', '와인 이름', null, ui), dateField(g), typePick(d, ui), dayPhotos(photos, err), myReview(draft), more], err, '기록 저장',
@@ -665,7 +666,7 @@ function newForm(wish) {
 function wineForm(w) {
   var err = errLine(), ui = {}, d = Object.assign({}, w, { photo: w.photo ? { ref: w.photo } : null });
   function back() { detail(w.id); }
-  sheetForm('와인 수정', '취소', back, [mainPhoto(d, err, ui), field(d, 'name', '와인 이름', null, ui), typePick(d, ui), field(d, 'grape', '품종', null, ui), field(d, 'country', '나라', null, ui)], err, '수정 저장',
+  sheetForm('와인 수정', '취소', back, [mainPhoto(d, err, ui), field(d, 'name', '와인 이름', null, ui), field(d, 'orig', '라벨에 적힌 이름', null, ui), typePick(d, ui), field(d, 'grape', '품종', null, ui), field(d, 'country', '나라', null, ui)], err, '수정 저장',
     function () { return badName(d); },
     function () { return upload(d.photo).then(function (ref) { return save('editWine', { wine: plain(d, ref) }); }); }, back);
 }
@@ -688,7 +689,7 @@ function logForm(w, g) {
 // 마시고 싶은 와인 담기와 수정
 function wishForm(x) {
   var err = errLine(), ui = {}, d = Object.assign({ id: newId(), name:'', type:'red' }, x, { photo: x && x.photo ? { ref: x.photo } : null });
-  sheetForm(x ? '담아 둔 와인' : '마시고 싶은 와인', '닫기', hide, [mainPhoto(d, err, ui), field(d, 'name', '와인 이름', null, ui), typePick(d, ui), field(d, 'shop', '본 곳이나 구매처'), field(d, 'memo', '메모', { maxlength:200 })], err, x ? '수정 저장' : '담아 두기',
+  sheetForm(x ? '담아 둔 와인' : '마시고 싶은 와인', '닫기', hide, [mainPhoto(d, err, ui), field(d, 'name', '와인 이름', null, ui), field(d, 'orig', '라벨에 적힌 이름', null, ui), typePick(d, ui), field(d, 'shop', '본 곳이나 구매처'), field(d, 'memo', '메모', { maxlength:200 })], err, x ? '수정 저장' : '담아 두기',
     function () { return badName(d); },
     function () { return upload(d.photo).then(function (ref) { return save('saveWish', { wish: plain(d, ref) }); }); },
     function () { $('find').value = ''; hide(); }, x ? delButton('목록에서 지우기', 'delWish', { id: x.id }, hide) : null);
@@ -723,14 +724,14 @@ function shotDate(file) {
       }
     } catch (e) {}
     var name = /(?:^|\D)(20\d\d)[-_.]?([01]\d)[-_.]?([0-3]\d)(?:[-_ T.]*([0-2]\d)[-_.:]?([0-5]\d))?/.exec(file.name);
-    return stamp(found[0x9003]) || stamp(found[0x9004]) || (name && stamp(name[1] + ':' + name[2] + ':' + name[3] + ' ' + (name[4] || '12') + ':' + (name[5] || '00'))) || stamp(found[0x0132]);
-  }).catch(function () { return ''; });
+    return stamp(found[0x9003]) || stamp(found[0x9004]) || (name && stamp(name[1] + ':' + name[2] + ':' + name[3] + ' ' + (name[4] || '12') + ':' + (name[5] || '00'))) || stamp(found[0x0132]) || { date:'', at: 0 };
+  }).catch(function () { return { date:'', at: 0 }; });
 }
 function stamp(s) {
-  var m = /^(\d{4})\D(\d\d)\D(\d\d) (\d\d)\D(\d\d)/.exec(s || ''); if (!m) return '';
+  var m = /^(\d{4})\D(\d\d)\D(\d\d) (\d\d)\D(\d\d)/.exec(s || ''); if (!m) return null;
   var d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3], m[4] - 5, +m[5]));
-  if (+m[1] < 2000 || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31) return '';
-  var out = d.toISOString().slice(0, 10); return out > today() ? '' : out;
+  if (+m[1] < 2000 || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31) return null;
+  var out = d.toISOString().slice(0, 10); return out > today() ? null : { date: out, at: d.getTime() };
 }
 
 function bulkSheet() {
@@ -757,17 +758,18 @@ function pickMany(files) {
       if (memo[key] === 1) { old++; return; }
       if (known[key]) return; known[key] = 1;
       bulk.note = '사진 여는 중 ' + (i + 1) + ' / ' + files.length; bulkBar();
-      return shotDate(f).then(function (date) {
+      return shotDate(f).then(function (shot) {
+        var date = shot.date;
         if (date && date < bulk.from) { early++; return; }
         return shrink(f, true).then(function (p) {
-          var r = { key: key, file: f, small: p.small, date: date, name:'', type:'etc' };
+          var r = { key: key, file: f, small: p.small, date: date, at: shot.at, name:'', type:'etc' };
           fresh.push(r);
-          if (Array.isArray(memo[key])) fresh = fresh.concat(labeled(r, memo[key])); // 전에 읽은 라벨은 다시 읽지 않는다
+          if (memo[key] && memo[key].v === 2) { r.rough = memo[key].rough; fresh = fresh.concat(labeled(r, memo[key].l)); } // 전에 읽은 라벨은 다시 읽지 않는다
         }, function () { bad.push(f.name); });
       });
     });
   }, Promise.resolve()).then(function () {
-    bulk.rows = bulk.rows.concat(fresh).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    bulk.rows = bulk.rows.concat(fresh).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.at - b.at; });
     bulk.busy = '';
     bulk.note = [early ? '정한 날짜 전 ' + early + '장은 뺐어요.' : '', old ? '이미 등록한 ' + old + '장은 뺐어요.' : '',
       bad.length ? '열 수 없는 사진 ' + bad.length + '장: ' + bad.slice(0, 3).join(', ') + (bad.length > 3 ? ' 등' : '') : ''].filter(Boolean).join(' ');
@@ -779,7 +781,7 @@ function redrawRows() { if (!bulk.list) return; bulk.list.textContent = ''; bulk
 // 읽은 라벨을 줄에 넣는다. 병이 더 있으면 새 줄들을 돌려준다.
 function labeled(r, labels) {
   r.read = true; Object.assign(r, labels[0] || {});
-  return labels.slice(1).map(function (l) { return Object.assign({ key: r.key, file: r.file, small: r.small, date: r.date, read: true }, l); });
+  return labels.slice(1).map(function (l) { return Object.assign({ key: r.key, file: r.file, small: r.small, date: r.date, at: r.at, rough: r.rough, read: true }, l); });
 }
 
 function rowView(r) {
@@ -789,7 +791,7 @@ function rowView(r) {
     var name = h('input', { placeholder:'와인 이름', 'aria-label':'와인 이름', maxlength:80, list:'names', autocomplete:'off', oninput: function () { r.name = name.value; bulkBar(); } }); name.value = r.name;
     var type = h('select', { 'aria-label':'종류', onchange: function () { r.type = type.value; } });
     Object.keys(TYPES).forEach(function (t) { type.append(h('option', { value: t, text: TYPES[t] })); }); type.value = r.type;
-    body.append(name);
+    body.append(h('p', { cls:'lb', lang: r.orig ? 'en' : null, text: r.orig || (r.name ? '' : '읽은 글씨 없음') }), name);
   }
   var date = h('input', { type:'date', max: today(), 'aria-label':'마신 날', onchange: function () { r.date = date.value; bulkBar(); } }); date.value = r.date;
   r.pick = h('button', { type:'button', cls:'pk', hidden:'', onclick: function () { if (r.group) r.group.rows.forEach(function (x) { x.star = x === r; }); bulkBar(); } });
@@ -816,15 +818,17 @@ function plan() {
     g.rows.push(r);
   });
   ready.filter(function (r) { return r.date && !norm(r.name); }).forEach(function (r) {
-    var g = day0(r.date, function (g) { return g.key; });
+    var g = null, best = Infinity;
+    groups.forEach(function (o) { if (o.date === r.date) o.rows.forEach(function (x) { var far = Math.abs(x.at - r.at); if (norm(x.name) && far < best) { best = far; g = o; } }); });
+    if (!g) g = day0(r.date, function () { return true; });
     if (!g) wines.forEach(function (w) { w.logs.forEach(function (l) { if (!g && l.date === r.date) { g = { key: norm(w.name), date: r.date, name: w.name, wine: w, log: l, rows: [] }; groups.push(g); } }); });
-    if (g) { g.rows.push(r); r.say = '라벨이 안 보여서 ' + g.name + '의 그날 사진으로 넣어요.'; }
+    if (g) { g.rows.push(r); r.say = '라벨이 안 보여서, 시간이 가장 가까운 ' + g.name + '의 그날 사진으로 넣어요.'; }
     else r.say = '라벨이 안 보여요. 이름을 적거나 빼 주세요.';
   });
   // 새 와인에 사진이 여러 장이면 대표 사진을 고를 수 있다. 고르지 않으면 이름을 읽은 첫 사진이다.
   groups.forEach(function (g) {
     g.main = g.rows.filter(function (r) { return r.star; })[0] || g.rows[0];
-    if (g.fresh && g.rows.length > 1) g.rows.forEach(function (r) { r.group = g; r.say = r === g.main ? '' : g.name + '의 그날 사진으로 넣어요.'; });
+    if (g.fresh && g.rows.length > 1) g.rows.forEach(function (r) { r.group = g; r.say = r === g.main ? '' : norm(r.name) ? g.name + '의 그날 사진으로 넣어요.' : r.say; });
   });
   stuck = ready.length - groups.reduce(function (n, g) { return n + g.rows.length; }, 0);
   return { groups: groups, stuck: stuck, wait: bulk.rows.length - ready.length };
@@ -833,7 +837,7 @@ function plan() {
 function bulkBar() {
   if (!bulk.box) return;
   var p = plan(), box = bulk.box; box.textContent = '';
-  bulk.rows.forEach(function (r) { if (r.status) r.status.textContent = r.read ? r.say : r.now ? '읽는 중…' : ''; });
+  bulk.rows.forEach(function (r) { if (r.status) r.status.textContent = r.read ? (r.rough && r.name ? '덜 정확한 모델로 읽었어요. 이름을 꼭 확인해 주세요. ' : '') + r.say : r.now ? '읽는 중…' : ''; });
   bulk.rows.forEach(function (r) {
     if (!r.pick) return;
     var on = r.read && r.group && r.group.main === r;
@@ -857,14 +861,15 @@ function readMany() {
   if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { lock = l; if (!bulk.busy) l.release(); }).catch(function () {});
   function one(r, tries) {
     return shrink(r.file).then(function (p) {
-      var names = {}; wines.concat(bulk.rows).forEach(function (x) { if (x.name) names[x.name] = 1; });
+      var names = {}; wines.concat(bulk.rows).forEach(function (x) { if (x.name) names[x.name + (x.orig ? ' (' + x.orig + ')' : '')] = 1; });
       return call('label', { image: raw(p.data), names: Object.keys(names).slice(-80) });
-    }).then(function (x) { return x.labels; }, function (e) {
+    }).then(function (x) { r.rough = x.rough; return x.labels; }, function (e) {
       if (e.busy && tries < 2 && !bulk.stop) {
         bulk.note = '구글이 잠깐 쉬었다 하라고 해서 기다리는 중이에요. (' + n + ' / ' + todo.length + ')'; bulkBar();
         return wait(tries ? BULK.long : BULK.short).then(function () { if (bulk.stop) throw e; return one(r, tries + 1); });
       }
       if (e.busy || e.link || e.message === LOST || /열쇠/.test(e.message)) throw e;
+      bulk.bad = '못 읽은 사진이 있어요. ' + e.message;
       return null; // 이 사진만 못 읽은 것이므로 이름을 비워 두고 넘어간다
     });
   }
@@ -875,7 +880,7 @@ function readMany() {
       n++; r.now = true; bulk.note = '라벨 읽는 중 ' + n + ' / ' + todo.length + '. 이 화면을 켜 두세요.'; bulkBar();
       var began = Date.now();
       return one(r, 0).then(function (labels) {
-        r.now = false; if (labels) remember(r.key, labels);
+        r.now = false; if (labels) remember(r.key, { v: 2, l: labels, rough: r.rough });
         if (r.gone) return;
         var more = labeled(r, labels || []), at = bulk.rows.indexOf(r), view = r.view, fresh = rowView(r);
         view.replaceWith(fresh);
@@ -905,7 +910,7 @@ function saveMany() {
       if (g.log) return refs.length ? save('addPhotos', { id: g.log.id, add: refs }) : null;
       var log = { id: ids.log, date: g.date, photos: g.wine ? refs : refs.slice(1) };
       if (g.wine) return save('addLog', { wine: g.wine.id, log: log, later: true });
-      return save('addWine', { wine: { id: ids.wine, name: g.name, type: first.type, grape: first.grape, country: first.country, photo: refs[0] }, log: log, later: true });
+      return save('addWine', { wine: { id: ids.wine, name: g.name, type: first.type, grape: first.grape, country: first.country, orig: first.orig, photo: refs[0] }, log: log, later: true });
     }).then(function () {
       bulk.rows = bulk.rows.filter(function (r) { return g.rows.indexOf(r) < 0; });
       g.rows.forEach(function (r) { r.view.remove(); if (!bulk.rows.some(function (o) { return o.key === r.key; })) remember(r.key, 1); });
