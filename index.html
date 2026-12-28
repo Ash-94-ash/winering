@@ -133,6 +133,16 @@
   #msg { text-align:center; margin:0 0 14px; } #msg p { color:#a12640; } #msg button { margin-top:8px; font-size:13px; background:#fff; border:1px solid var(--line); }
   .read { display:flex; align-items:center; gap:10px; margin-top:10px; } .read button { flex:none; background:#fbe4e8; font-weight:600; font-size:13px; } .read p { color:var(--sub); font-size:12px; line-height:1.45; }
   .delbox { text-align:center; }
+  .scores { align-items:baseline; }
+  /* v7: 한꺼번에 넣기 */
+  #many { display:block; margin:22px auto 0; background:none; color:var(--sub); font-size:13px; text-decoration:underline; text-underline-offset:3px; }
+  .row { display:grid; grid-template-columns:64px 1fr 36px; gap:8px 10px; align-items:center; background:#fff; border:1px solid var(--line); border-radius:16px; padding:10px; margin-top:10px; }
+  .row .th { width:64px; height:64px; padding:0; border-radius:12px; overflow:hidden; } .row .th img { width:100%; height:100%; object-fit:cover; display:block; }
+  .row .rb { display:contents; } .row .rb input, .row .rb select { font-size:16px; min-height:44px; padding:0 10px; width:100%; min-width:0; }
+  .row .rb > input { grid-column:2; grid-row:1; } .row .two { grid-column:1 / -1; display:flex; gap:8px; } .row .two:first-child { grid-column:2; grid-row:1; }
+  .row .two input { flex:1.5; } .row .two select { flex:1; }
+  .row .st { grid-column:1 / -1; font-size:12px; color:var(--sub); } .row .st:empty { display:none; }
+  .row .no { grid-column:3; grid-row:1; width:44px; margin-left:-4px; padding:0; background:none; font-size:20px; color:var(--sub); }
 </style>
 </head>
 <body>
@@ -164,6 +174,7 @@
     </div>
     <div class="grid" id="grid"></div>
     <div id="wishes" hidden></div>
+    <button id="many">지난 사진 한꺼번에 넣기</button>
     <button class="add" id="add"></button>
   </div>
 </main>
@@ -200,11 +211,12 @@ function newId() { return 'w' + Date.now().toString(36) + Math.random().toString
 function today() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 function day(s, year) {
   var p = s.split('-'), d = new Date(+p[0], p[1] - 1, +p[2]);
-  return (year ? p[0] + '년 ' : '') + +p[1] + '월 ' + +p[2] + '일' + (year ? ' (' + '일월화수목금토'[d.getDay()] + ')' : '');
+  return (year ? p[0] + '년 ' : +p[0] === new Date().getFullYear() ? '' : p[0].slice(2) + '년 ') + +p[1] + '월 ' + +p[2] + '일' + (year ? ' (' + '일월화수목금토'[d.getDay()] + ')' : '');
 }
 function newer(a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1; }
 function last(w) { return w.logs[0]; }
 function wineOf(id) { return wines.filter(function (w) { return w.id === id; })[0]; }
+function waiting(w) { return w.logs.some(function (g) { return !g[who]; }); }
 function both(g) { return !!(g.her && g.him && g.her.again && g.him.again); }
 
 // ==== 기록 주고받기: 비밀 링크는 이 폰에만 저장된다 ====
@@ -218,7 +230,7 @@ function call(fn, data, on) {
     .then(function (r) {
       // 다른 앱의 링크를 넣으면 와인 목록이 오지 않는다.
       if (r.error === 'link' || (fn === 'list' && !r.error && !r.wines)) { var e = new Error(WRONG); e.link = true; throw e; }
-      if (r.error) throw new Error(/[가-힣]/.test(r.error) ? r.error : LOST);
+      if (r.error) { var x = new Error(/[가-힣]/.test(r.error) ? r.error : LOST); x.busy = r.busy; throw x; }
       return r;
     }, function () { throw new Error(LOST); })
     .finally(function () { clearTimeout(timer); });
@@ -282,7 +294,7 @@ function fill(img, p, big) {
   return img;
 }
 // 폰 사진은 크므로 긴 쪽 1200픽셀로 줄이고, 목록에 쓸 작은 사진도 만든다.
-function shrink(file) {
+function shrink(file, smallOnly) {
   return new Promise(function (ok, no) {
     var url = URL.createObjectURL(file), img = new Image();
     function size(max, q) {
@@ -291,7 +303,7 @@ function shrink(file) {
       var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
       return c.toDataURL('image/jpeg', q);
     }
-    img.onload = function () { URL.revokeObjectURL(url); ok({ data: size(1200, .82), small: size(480, .78) }); };
+    img.onload = function () { URL.revokeObjectURL(url); ok({ data: smallOnly ? '' : size(1200, .82), small: size(480, .78) }); };
     img.onerror = function () { URL.revokeObjectURL(url); no(new Error('열 수 없는 사진이 있어요. 다른 사진을 골라 주세요.')); };
     img.src = url;
   });
@@ -364,7 +376,7 @@ function render() {
   $('headline').textContent = todo ? '평가를 기다리는 와인 ' + todo + '병' : recent ? '모두 평가했어요' : '첫 와인을 기록해 보세요';
   $('subline').textContent = recent ? '마지막으로 마신 날은 ' + day(recent) : '';
   var had = tab === 'had';
-  $('tools').hidden = $('grid').hidden = !had; $('wishes').hidden = had;
+  $('tools').hidden = $('grid').hidden = $('many').hidden = !had; $('wishes').hidden = had;
   $('add').textContent = had ? '와인 기록하기' : '마시고 싶은 와인 담기';
   $('find').placeholder = had ? '이름, 구매처, 음식으로 찾기' : '이름, 구매처, 메모로 찾기';
   if (had) drawWines(); else drawWishes();
@@ -373,6 +385,7 @@ function render() {
 function drawWines() {
   var chips = $('chips'), at = chips.scrollLeft; chips.textContent = '';
   var list = [['all', '전체'], ['both', '둘 다 또 마실래']];
+  if (wines.some(waiting)) list.splice(1, 0, ['todo', '평가 전']);
   Object.keys(TYPES).forEach(function (t) { if (wines.some(function (w) { return w.type === t; })) list.push([t, TYPES[t]]); });
   if (!list.some(function (c) { return c[0] === filter; })) filter = 'all';
   list.forEach(function (c) {
@@ -384,7 +397,7 @@ function drawWines() {
   var shown = wines.filter(function (w) {
     var words = [w.name, TYPES[w.type], w.grape, w.country];
     w.logs.forEach(function (g) { words.push(g.shop, g.place, g.food); });
-    return (filter === 'all' || (filter === 'both' ? both(last(w)) : w.type === filter)) && hit(words);
+    return (filter === 'all' || (filter === 'both' ? both(last(w)) : filter === 'todo' ? waiting(w) : w.type === filter)) && hit(words);
   });
   var byScore = $('sort').value === 'score';
   shown.sort(function (a, b) { var x = last(a), y = last(b); return (byScore && rank(y) - rank(x)) || newer(x, y); });
@@ -421,7 +434,7 @@ function show(draw) { drafts = {}; draw(); dlg.showModal(); dlg.scrollTop = 0; d
 function hide() { history.back(); }
 window.addEventListener('popstate', function () {
   if (view.open) { view.close(); return; }
-  if (dlg.open) { dlg.close(); sheetNo++; }
+  if (dlg.open) { dlg.close(); sheetNo++; bulk.stop = true; }
   document.body.classList.remove('lock'); render();
 });
 [dlg, view].forEach(function (d) { d.addEventListener('cancel', function (e) { if (e.target !== d) return; e.preventDefault(); hide(); }); });
@@ -681,6 +694,225 @@ function wishForm(x) {
 }
 $('add').onclick = function () { show(tab === 'had' ? function () { newForm(); } : function () { wishForm(); }); };
 
+// ==== 지난 사진 한꺼번에 넣기 ====
+// 사진마다 줄(row)이 하나 생기고, 한 사진에 병이 여럿이면 줄도 여럿이 된다. 창을 닫아도 목록은 남는다.
+var bulk = { rows: [], note: '', busy: '', stop: false, bad: '' };
+var memo = {}; try { memo = JSON.parse(kept('winering-bulk')) || {}; } catch (e) {}
+function remember(key, v) { memo[key] = v; keep('winering-bulk', JSON.stringify(memo)); }
+function norm(s) { return (s || '').toLowerCase().replace(/[\s.,'’·-]/g, ''); }
+function pause(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+
+// 찍은 날짜: 사진 속 촬영 시각, 없으면 파일 이름의 날짜. 새벽 5시 전은 전날 밤으로 본다.
+function shotDate(file) {
+  return file.slice(0, 262144).arrayBuffer().then(function (buf) {
+    var v = new DataView(buf), found = {};
+    function text(at, n) { var s = ''; for (var i = 0; i < n; i++) s += String.fromCharCode(v.getUint8(at + i)); return s; }
+    try {
+      if (v.getUint16(0) === 0xFFD8) for (var p = 2; p + 10 < v.byteLength && v.getUint8(p) === 0xFF; p += 2 + v.getUint16(p + 2)) {
+        if (v.getUint16(p) !== 0xFFE1 || text(p + 4, 4) !== 'Exif') continue;
+        var t = p + 10, le = v.getUint16(t) === 0x4949;
+        var dir = function (at) {
+          for (var i = 0, n = v.getUint16(at, le); i < n; i++) {
+            var e = at + 2 + i * 12, tag = v.getUint16(e, le);
+            if (tag === 0x8769) dir(t + v.getUint32(e + 8, le));
+            else if (tag === 0x9003 || tag === 0x9004 || tag === 0x0132) found[tag] = text(t + v.getUint32(e + 8, le), 19);
+          }
+        };
+        dir(t + v.getUint32(t + 4, le)); break;
+      }
+    } catch (e) {}
+    var name = /(?:^|\D)(20\d\d)[-_.]?([01]\d)[-_.]?([0-3]\d)(?:[-_ T.]*([0-2]\d)[-_.:]?([0-5]\d))?/.exec(file.name);
+    return stamp(found[0x9003]) || stamp(found[0x9004]) || (name && stamp(name[1] + ':' + name[2] + ':' + name[3] + ' ' + (name[4] || '12') + ':' + (name[5] || '00'))) || stamp(found[0x0132]);
+  }).catch(function () { return ''; });
+}
+function stamp(s) {
+  var m = /^(\d{4})\D(\d\d)\D(\d\d) (\d\d)\D(\d\d)/.exec(s || ''); if (!m) return '';
+  var d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3], m[4] - 5, +m[5]));
+  if (+m[1] < 2000 || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31) return '';
+  var out = d.toISOString().slice(0, 10); return out > today() ? '' : out;
+}
+
+function bulkSheet() {
+  sheetNo++;
+  var s = $('sheet'), from = { from: bulk.from || '2024-01-01' };
+  s.textContent = ''; s.append(nav('한꺼번에 넣기', '닫기', hide));
+  var file = h('input', { type:'file', accept:'image/*', multiple:'', 'aria-label':'사진 고르기', onchange: function () { bulk.from = from.from; pickMany(Array.prototype.slice.call(file.files)); file.value = ''; } });
+  bulk.box = h('div'); bulk.list = h('div'); bulk.names = h('datalist', { id:'names' });
+  s.append(h('p', { cls:'meta', text:'와인 사진을 여러 장 고르면 찍은 날짜와 라벨을 읽어서 등록해요.' }),
+    field(from, 'from', '이 날부터 찍은 사진만', { type:'date', max: today() }),
+    h('label', { cls:'photo', style:'height:84px;margin-top:14px' }, h('span', { text:'사진 여러 장 고르기' }), file), bulk.box, bulk.names, bulk.list);
+  bulk.rows.forEach(function (r) { bulk.list.append(rowView(r)); });
+  bulkBar(); dlg.scrollTop = 0;
+}
+
+function pickMany(files) {
+  var old = 0, early = 0, bad = [], known = {}, fresh = [];
+  bulk.rows.forEach(function (r) { known[r.key] = 1; });
+  bulk.busy = 'open'; bulk.stop = false;
+  files.reduce(function (before, f, i) {
+    return before.then(function () {
+      if (bulk.stop) return;
+      var key = f.name + '|' + f.size;
+      if (memo[key] === 1) { old++; return; }
+      if (known[key]) return; known[key] = 1;
+      bulk.note = '사진 여는 중 ' + (i + 1) + ' / ' + files.length; bulkBar();
+      return shotDate(f).then(function (date) {
+        if (date && date < bulk.from) { early++; return; }
+        return shrink(f, true).then(function (p) {
+          var r = { key: key, file: f, small: p.small, date: date, name:'', type:'etc' };
+          fresh.push(r);
+          if (Array.isArray(memo[key])) fresh = fresh.concat(labeled(r, memo[key])); // 전에 읽은 라벨은 다시 읽지 않는다
+        }, function () { bad.push(f.name); });
+      });
+    });
+  }, Promise.resolve()).then(function () {
+    bulk.rows = bulk.rows.concat(fresh).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    bulk.busy = '';
+    bulk.note = [early ? '정한 날짜 전 ' + early + '장은 뺐어요.' : '', old ? '이미 등록한 ' + old + '장은 뺐어요.' : '',
+      bad.length ? '열 수 없는 사진 ' + bad.length + '장: ' + bad.slice(0, 3).join(', ') + (bad.length > 3 ? ' 등' : '') : ''].filter(Boolean).join(' ');
+    redrawRows();
+  });
+}
+function redrawRows() { if (!bulk.list) return; bulk.list.textContent = ''; bulk.rows.forEach(function (r) { bulk.list.append(rowView(r)); }); bulkBar(); }
+
+// 읽은 라벨을 줄에 넣는다. 병이 더 있으면 새 줄들을 돌려준다.
+function labeled(r, labels) {
+  r.read = true; Object.assign(r, labels[0] || {});
+  return labels.slice(1).map(function (l) { return Object.assign({ key: r.key, file: r.file, small: r.small, date: r.date, read: true }, l); });
+}
+
+function rowView(r) {
+  r.status = h('p', { cls:'st', 'aria-live':'polite' });
+  var body = h('div', { cls:'rb' });
+  if (r.read) {
+    var name = h('input', { placeholder:'와인 이름', 'aria-label':'와인 이름', maxlength:80, list:'names', autocomplete:'off', oninput: function () { r.name = name.value; bulkBar(); } }); name.value = r.name;
+    var type = h('select', { 'aria-label':'종류', onchange: function () { r.type = type.value; } });
+    Object.keys(TYPES).forEach(function (t) { type.append(h('option', { value: t, text: TYPES[t] })); }); type.value = r.type;
+    body.append(name);
+  }
+  var date = h('input', { type:'date', max: today(), 'aria-label':'마신 날', onchange: function () { r.date = date.value; bulkBar(); } }); date.value = r.date;
+  body.append(h('div', { cls:'two' }, date, r.read ? type : null), r.status);
+  r.view = h('div', { cls:'row' }, h('button', { type:'button', cls:'th', 'aria-label':'사진 크게 보기', onclick: function () { shrink(r.file).then(function (p) { openPhotos([p], 0); }); } }, h('img', { src: r.small, alt:'' })), body,
+    h('button', { type:'button', cls:'no', 'aria-label':'이 사진 빼기', text:'×', onclick: function () { if (bulk.busy === 'save') return; bulk.rows = bulk.rows.filter(function (x) { return x !== r; }); r.gone = true; r.view.remove(); bulkBar(); } }));
+  return r.view;
+}
+
+// 같은 날 같은 이름은 와인 하나로 묶는다. 이름이 빈 사진은 같은 날 와인의 그날 사진으로 붙인다.
+function plan() {
+  var groups = [], stuck = 0, ready = bulk.rows.filter(function (r) { return r.read; });
+  function day0(date, make) { return groups.filter(function (g) { return g.date === date && make(g); })[0]; }
+  ready.forEach(function (r) { r.say = !r.date ? '마신 날을 적어 주세요.' : ''; });
+  ready.filter(function (r) { return r.date && norm(r.name); }).forEach(function (r) {
+    var g = day0(r.date, function (g) { return g.key === norm(r.name); });
+    if (!g) {
+      var w = wines.filter(function (w) { return norm(w.name) === norm(r.name); })[0];
+      g = { key: norm(r.name), date: r.date, name: r.name.trim(), wine: w, log: w && w.logs.filter(function (l) { return l.date === r.date; })[0], rows: [] };
+      groups.push(g);
+      r.say = g.log ? '이미 있는 날이라 사진만 더해요.' : w || groups.some(function (o) { return o !== g && o.key === g.key; }) ? '또 마신 날로 더해요.' : '';
+    } else r.say = '같은 와인이라 그날 사진으로 넣어요.';
+    g.rows.push(r);
+  });
+  ready.filter(function (r) { return r.date && !norm(r.name); }).forEach(function (r) {
+    var g = day0(r.date, function (g) { return g.key; });
+    if (!g) wines.forEach(function (w) { w.logs.forEach(function (l) { if (!g && l.date === r.date) { g = { key: norm(w.name), date: r.date, name: w.name, wine: w, log: l, rows: [] }; groups.push(g); } }); });
+    if (g) { g.rows.push(r); r.say = '라벨이 안 보여서 ' + g.name + '의 그날 사진으로 넣어요.'; }
+    else r.say = '라벨이 안 보여요. 이름을 적거나 빼 주세요.';
+  });
+  stuck = ready.length - groups.reduce(function (n, g) { return n + g.rows.length; }, 0);
+  return { groups: groups, stuck: stuck, wait: bulk.rows.length - ready.length };
+}
+
+function bulkBar() {
+  if (!bulk.box) return;
+  var p = plan(), box = bulk.box; box.textContent = '';
+  bulk.rows.forEach(function (r) { if (r.status) r.status.textContent = r.read ? r.say : r.now ? '읽는 중…' : ''; });
+  bulk.names.textContent = '';
+  var seen = {}; wines.concat(bulk.rows).forEach(function (x) { if (x.name && !seen[x.name]) { seen[x.name] = 1; bulk.names.append(h('option', { value: x.name })); } });
+  if (bulk.note) box.append(h('p', { cls:'meta', style:'margin-top:12px', role:'status', text: bulk.note }));
+  if (bulk.bad) box.append(h('p', { cls:'err', role:'alert', text: bulk.bad }));
+  if (bulk.busy) { box.append(h('button', { cls:'main', style:'background:#fbe4e8', text: bulk.stop ? '멈추는 중…' : '멈추기', onclick: function () { bulk.stop = true; bulkBar(); } })); return; }
+  if (p.wait) box.append(h('p', { cls:'meta', style:'margin-top:12px', text:'아래 사진을 구글 AI에 보내 라벨을 읽어요. 보내고 싶지 않은 사진은 ×로 빼 주세요.' }),
+    h('button', { cls:'main', text: canRead ? '라벨 ' + p.wait + '장 읽기' : '라벨 읽기 열쇠가 없어요', onclick: canRead ? readMany : null }));
+  if (p.groups.length) box.append(h('button', { cls:'main', style: p.wait ? 'background:#fbe4e8' : '', text: p.groups.length + '건 등록하기', onclick: saveMany }));
+  if (p.stuck) box.append(h('p', { cls:'meta', style:'margin-top:10px', text: p.stuck + '장은 이름이나 날짜가 없어서 등록되지 않아요.' }));
+}
+
+// 무료 한도(1분에 몇 번)를 넘지 않게 4.5초에 한 장씩 읽는다. 한도에 걸리면 기다렸다가 다시 하고, 그래도 안 되면 멈춘다.
+function readMany() {
+  var todo = bulk.rows.filter(function (r) { return !r.read; }), n = 0, lock = null;
+  bulk.busy = 'read'; bulk.stop = false; bulk.bad = '';
+  if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { lock = l; if (!bulk.busy) l.release(); }).catch(function () {});
+  function one(r, tries) {
+    return shrink(r.file).then(function (p) {
+      var names = {}; wines.concat(bulk.rows).forEach(function (x) { if (x.name) names[x.name] = 1; });
+      return call('label', { image: raw(p.data), names: Object.keys(names).slice(-80) });
+    }).then(function (x) { return x.labels; }, function (e) {
+      if (e.busy && tries < 2 && !bulk.stop) {
+        bulk.note = '구글이 잠깐 쉬었다 하라고 해서 기다리는 중이에요. (' + n + ' / ' + todo.length + ')'; bulkBar();
+        return wait(tries ? BULK.long : BULK.short).then(function () { if (bulk.stop) throw e; return one(r, tries + 1); });
+      }
+      if (e.busy || e.link || e.message === LOST || /열쇠/.test(e.message)) throw e;
+      return null; // 이 사진만 못 읽은 것이므로 이름을 비워 두고 넘어간다
+    });
+  }
+  function wait(ms) { return ms <= 0 || bulk.stop ? Promise.resolve() : pause(Math.min(ms, 500)).then(function () { return wait(ms - 500); }); }
+  todo.reduce(function (before, r) {
+    return before.then(function () {
+      if (bulk.stop || r.gone) return;
+      n++; r.now = true; bulk.note = '라벨 읽는 중 ' + n + ' / ' + todo.length + '. 이 화면을 켜 두세요.'; bulkBar();
+      var began = Date.now();
+      return one(r, 0).then(function (labels) {
+        r.now = false; if (labels) remember(r.key, labels);
+        if (r.gone) return;
+        var more = labeled(r, labels || []), at = bulk.rows.indexOf(r), view = r.view, fresh = rowView(r);
+        view.replaceWith(fresh);
+        more.forEach(function (m, i) { bulk.rows.splice(at + 1 + i, 0, m); fresh.after(rowView(m)); fresh = m.view; });
+        bulkBar();
+        if (n < todo.length) return wait(BULK.gap - (Date.now() - began));
+      });
+    });
+  }, Promise.resolve()).then(function () { bulk.note = bulk.stop ? '멈췄어요. 읽은 것은 남아 있어요.' : '다 읽었어요. 틀린 곳을 고친 뒤 등록해 주세요.'; }, function (e) {
+    todo.forEach(function (r) { r.now = false; });
+    bulk.note = ''; bulk.bad = e.busy ? '오늘 무료로 읽을 수 있는 횟수를 다 쓴 것 같아요. 읽은 것부터 등록하고, 나머지는 내일 같은 사진을 다시 골라 이어서 하면 돼요.' : e.message;
+  }).then(function () { bulk.busy = ''; bulkBar(); if (lock) lock.release(); });
+}
+var BULK = { gap: 4500, short: 20000, long: 60000 };
+
+function saveMany() {
+  var total = plan().groups.length, n = 0, over = 0;
+  bulk.busy = 'save'; bulk.stop = false; bulk.bad = ''; bulk.list.inert = true;
+  function next() {
+    var g = plan().groups[0];
+    if (bulk.stop || !g) return Promise.resolve();
+    n++; bulk.note = '등록하는 중 ' + n + ' / ' + total + '. 이 화면을 켜 두세요.'; bulkBar();
+    var first = g.rows[0], ids = first.ids = first.ids || { wine: newId(), log: newId() };
+    var side = g.wine ? g.rows : g.rows.slice(1), room = MAX_PHOTOS - (g.log ? g.log.photos.length : 0);
+    over += Math.max(0, side.length - room); side = side.slice(0, room);
+    return uploadRows(g.wine ? side : [first].concat(side)).then(function (refs) {
+      if (g.log) return refs.length ? save('addPhotos', { id: g.log.id, add: refs }) : null;
+      var log = { id: ids.log, date: g.date, photos: g.wine ? refs : refs.slice(1) };
+      if (g.wine) return save('addLog', { wine: g.wine.id, log: log, later: true });
+      return save('addWine', { wine: { id: ids.wine, name: g.name, type: first.type, grape: first.grape, country: first.country, photo: refs[0] }, log: log, later: true });
+    }).then(function () {
+      bulk.rows = bulk.rows.filter(function (r) { return g.rows.indexOf(r) < 0; });
+      g.rows.forEach(function (r) { r.view.remove(); if (!bulk.rows.some(function (o) { return o.key === r.key; })) remember(r.key, 1); });
+      return next();
+    });
+  }
+  next().then(function () { bulk.note = (bulk.stop ? '멈췄어요. ' : '') + n + '건을 등록했어요. 점수는 두 사람이 각자 매기면 돼요.' + (over ? ' 하루 ' + MAX_PHOTOS + '장이 넘는 사진 ' + over + '장은 뺐어요.' : ''); },
+    function (e) { bulk.note = ''; bulk.bad = e.message + ' 등록하기를 다시 누르면 남은 것부터 이어서 해요.'; })
+    .then(function () { bulk.busy = ''; bulk.list.inert = false; if (dlg.open) bulkBar(); else render(); });
+}
+function uploadRows(rows) {
+  return rows.reduce(function (before, r) {
+    return before.then(function (refs) {
+      return (r.up ? Promise.resolve(r.up) : shrink(r.file)).then(function (p) { r.up = p; return upload(p); }).then(function (ref) { r.up = { ref: ref }; return refs.concat(ref); });
+    });
+  }, Promise.resolve([]));
+}
+window.addEventListener('beforeunload', function (e) { if (bulk.busy) e.preventDefault(); });
+$('many').onclick = function () { show(bulkSheet); };
+
 // ==== 시작 ====
 function start(text) {
   link = LINK.exec(text || '');
@@ -702,7 +934,7 @@ $('setup').onsubmit = function (e) {
     .finally(function () { b.disabled = false; b.textContent = '시작하기'; });
 };
 $('retry').onclick = refresh;
-function forget() { keep('winering', null); keep('winering-state', null); if (window.caches) caches.delete('winering-photos').catch(function () {}); }
+function forget() { keep('winering', null); keep('winering-bulk', null); memo = {}; keep('winering-state', null); if (window.caches) caches.delete('winering-photos').catch(function () {}); }
 $('relink').onclick = function () { forget(); location.reload(); };
 document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
 if (location.hash === '#reset') { forget(); history.replaceState(null, '', location.pathname); }
