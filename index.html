@@ -150,6 +150,15 @@
   /* v22: 왼쪽 위 그림을 앱 아이콘의 병과 잔으로 */
   header h1 img { height:36px; width:auto; margin-right:3px; }
   .nav .back { font-size:22px; line-height:1; text-align:left; }
+  /* v23: 연도 고르기, 이어서 평가하기, 그날 사진에서 대표 고르기 */
+  #years { margin-bottom:6px; } #years[hidden] { display:none; }
+  #rate { margin-top:9px; min-height:40px; padding:0 15px; border-radius:20px; background:#fbe4e8; font-size:13px; font-weight:600; }
+  .told { background:#fbe4e8; border-radius:14px; padding:10px 14px; margin:4px 0 12px; font-size:13px; line-height:1.5; }
+  .rated { max-height:230px; border-radius:18px; } .end { text-align:center; padding-top:18vh; } .end h2 { font-size:20px; margin-bottom:6px; }
+  .main.soft { background:#fbe4e8; margin-top:10px; }
+  #view #cover { top:auto; right:auto; bottom:calc(22px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); min-height:46px; padding:0 20px; border-radius:23px; white-space:nowrap; background:rgba(50,35,42,.82); border:1px solid rgba(255,255,255,.4); }
+  #view #cover[hidden], #coverErr:empty { display:none; } #view #cover:disabled { opacity:1; }
+  #coverErr { position:absolute; z-index:1; left:20px; right:20px; bottom:calc(80px + env(safe-area-inset-bottom)); margin:0; padding:9px 12px; border-radius:12px; background:rgba(50,35,42,.88); color:#fff; font-size:13px; text-align:center; }
 </style>
 </head>
 <body>
@@ -167,14 +176,15 @@
     <div class="who" role="group" aria-label="보는 사람" hidden><button data-who="her"></button><button data-who="him"></button></div>
   </header>
   <section class="top">
-    <div class="ring"><svg viewBox="0 0 200 200" id="ring" aria-hidden="true"></svg><div><b id="count"></b><span>함께 마신</span></div></div>
-    <div><h2 id="headline">불러오는 중…</h2><p id="subline"></p></div>
+    <div class="ring"><svg viewBox="0 0 200 200" id="ring" aria-hidden="true"></svg><div><b id="count"></b><span id="when">함께 마신</span></div></div>
+    <div><h2 id="headline">불러오는 중…</h2><p id="subline"></p><button id="rate" hidden>이어서 평가하기</button></div>
   </section>
   <div id="msg" role="alert" hidden><p></p><button id="retry">다시 시도</button> <button id="relink">링크 다시 넣기</button></div>
   <div id="body" hidden>
     <div class="tabs" role="group" aria-label="목록"><button data-tab="had">마신 와인</button><button data-tab="wish">마시고 싶은 와인</button></div>
     <input id="find" type="search" autocomplete="off" aria-label="와인 찾기">
     <div id="tools">
+      <div class="chips" id="years" role="group" aria-label="연도 고르기" hidden></div>
       <div class="chips" id="chips" role="group" aria-label="골라 보기"></div>
       <div class="bar"><span id="found" aria-live="polite"></span>
         <select id="sort" aria-label="정렬"><option value="new">최근에 마신 순</option><option value="score">점수 높은 순</option></select></div>
@@ -186,7 +196,7 @@
   </div>
 </main>
 <dialog id="dlg"><div class="sheet" id="sheet"></div></dialog>
-<dialog id="view" aria-label="사진 크게 보기"><button type="button" id="viewClose">닫기</button><div class="reel" id="reel"></div></dialog>
+<dialog id="view" aria-label="사진 크게 보기"><button type="button" id="viewClose">닫기</button><div class="reel" id="reel"></div><p id="coverErr" role="alert"></p><button type="button" id="cover" hidden></button></dialog>
 
 <script>
 // 이 파일은 공개되므로 이름, 비밀 링크, 기록을 적지 않는다. 모두 시트 쪽에서 받아 온다.
@@ -197,7 +207,7 @@ var TYPES = { red:'레드', white:'화이트', spark:'스파클링', rose:'로�
 var COLORS = { red:'#a8475f', white:'#ead797', spark:'#f3c39b', rose:'#f3adba', etc:'#cdbfc2' };
 var MAX_PHOTOS = 6;
 var $ = function (id) { return document.getElementById(id); };
-var who = 'him', filter = 'all', tab = 'had';
+var who = 'him', filter = 'all', tab = 'had', year = 'all';
 function keep(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); return true; } catch (e) { return false; } }
 function kept(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
 if (kept('winering-who') === 'her') who = 'her';
@@ -223,7 +233,8 @@ function day(s, year) {
 function newer(a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1; }
 function last(w) { return w.logs[0]; }
 function wineOf(id) { return wines.filter(function (w) { return w.id === id; })[0]; }
-function waiting(w) { return w.logs.some(function (g) { return !g[who]; }); }
+function yearOf(g) { return g.date.slice(0, 4); }
+function waiting(logs) { return logs.some(function (g) { return !g[who]; }); }
 function both(g) { return !!(g.her && g.him && g.her.again && g.him.again); }
 
 // ==== 기록 주고받기: 비밀 링크는 이 폰에만 저장된다 ====
@@ -353,7 +364,7 @@ function picture(w, cls) {
     '<circle cx="100" cy="126" r="6" fill="none" stroke="' + cap + '" stroke-width="2"/><path d="M86 140h28M91 145h18" stroke="' + cap + '" stroke-width="2"/>' +
     '<path d="M81 104c1-7 6-11 10-15" stroke="#fff" stroke-opacity=".35" stroke-width="4" fill="none" stroke-linecap="round"/>') + '</svg>';
   var img = h('img', { cls: 'pic ' + (cls || ''), src: 'data:image/svg+xml,' + encodeURIComponent(svg), alt: w.photo ? w.name + ' 사진' : '' });
-  return w.photo ? fill(img, { ref: w.photo }, cls === 'big') : img;
+  return w.photo ? fill(img, { ref: w.photo }, /^big/.test(cls)) : img;
 }
 
 // ==== 첫 화면 ====
@@ -389,23 +400,36 @@ function render() {
     b.textContent = NAMES[b.dataset.who]; b.setAttribute('aria-pressed', b.dataset.who === who);
   });
   document.querySelectorAll('.tabs button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.tab === tab); });
-  var logs = allLogs(), todo = logs.filter(function (x) { return !x.log[who]; }).length;
+  var had = tab === 'had';
+  // 연도 버튼은 기록에 있는 해로 만든다. 새해에 첫 와인을 적으면 저절로 생긴다.
+  var years = allLogs().map(function (x) { return yearOf(x.log); }).filter(function (y, i, a) { return a.indexOf(y) === i; }).sort().reverse();
+  if (years.indexOf(year) < 0) year = 'all';
+  var logs = allLogs().filter(function (x) { return !had || year === 'all' || yearOf(x.log) === year; }), todo = logs.filter(function (x) { return !x.log[who]; }).length;
   drawRing(logs);
-  $('count').textContent = logs.length + '병';
+  $('count').textContent = logs.length + '병'; $('when').textContent = had && year !== 'all' ? year + '년에 마신' : '함께 마신';
   var recent = logs.map(function (x) { return x.log.date; }).sort().pop();
   $('headline').textContent = todo ? '평가를 기다리는 와인 ' + todo + '병' : recent ? '모두 평가했어요' : '첫 와인을 기록해 보세요';
   $('subline').textContent = recent ? '마지막으로 마신 날은 ' + day(recent) : '';
-  var had = tab === 'had';
+  $('rate').hidden = !todo || !had;
   $('tools').hidden = $('grid').hidden = $('many').hidden = !had; $('wishes').hidden = had;
   $('add').textContent = had ? '와인 기록하기' : '마시고 싶은 와인 담기';
   $('find').placeholder = had ? '이름, 구매처, 음식으로 찾기' : '이름, 구매처, 메모로 찾기';
-  if (had) drawWines(); else drawWishes();
+  if (had) { drawYears(years); drawWines(); } else drawWishes();
+}
+
+function drawYears(years) {
+  var box = $('years'), at = box.scrollLeft; box.textContent = '';
+  box.hidden = years.length < 2;
+  ['all'].concat(years).forEach(function (y) {
+    box.append(h('button', { cls:'chip', 'aria-pressed': String(year === y), text: y === 'all' ? '전체' : y, 'aria-label': y === 'all' ? '모든 해' : y + '년', onclick: function () { year = y; render(); } }));
+  });
+  box.scrollLeft = at;
 }
 
 function drawWines() {
   var chips = $('chips'), at = chips.scrollLeft; chips.textContent = '';
-  var list = [['all', '전체'], ['both', '둘 다 또 마실래']];
-  if (wines.some(waiting)) list.splice(1, 0, ['todo', '평가 전']);
+  var list = [['all', '모든 와인'], ['both', '둘 다 또 마실래']];
+  if (wines.some(function (w) { return waiting(w.logs); })) list.splice(1, 0, ['todo', '평가 전']);
   Object.keys(TYPES).forEach(function (t) { if (wines.some(function (w) { return w.type === t; })) list.push([t, TYPES[t]]); });
   if (!list.some(function (c) { return c[0] === filter; })) filter = 'all';
   list.forEach(function (c) {
@@ -414,24 +438,29 @@ function drawWines() {
   });
   chips.scrollLeft = at;
 
-  var shown = wines.filter(function (w) {
-    var words = [w.name, w.orig, TYPES[w.type], w.grape, w.country];
-    w.logs.forEach(function (g) { words.push(g.shop, g.place, g.food); });
-    return (filter === 'all' || (filter === 'both' ? both(last(w)) : filter === 'todo' ? waiting(w) : w.type === filter)) && hit(words);
+  // 카드 하나는 와인과 그해에 마신 날들이다. 여러 해에 마신 와인은 마신 해마다 나온다.
+  // 전체를 점수 순으로 볼 때는 해를 나누지 않으므로 와인마다 한 번만 나온다.
+  var byScore = $('sort').value === 'score', shown = [];
+  wines.forEach(function (w) {
+    var parts = {};
+    w.logs.forEach(function (g) { var y = byScore && year === 'all' ? 'all' : yearOf(g); if (year === 'all' || y === year) (parts[y] = parts[y] || []).push(g); });
+    Object.keys(parts).forEach(function (y) {
+      var logs = parts[y], words = [w.name, w.orig, TYPES[w.type], w.grape, w.country];
+      logs.forEach(function (g) { words.push(g.shop, g.place, g.food); });
+      if ((filter === 'all' || (filter === 'both' ? both(logs[0]) : filter === 'todo' ? waiting(logs) : w.type === filter)) && hit(words)) shown.push({ w: w, y: y, logs: logs });
+    });
   });
-  var byScore = $('sort').value === 'score';
-  shown.sort(function (a, b) { var x = last(a), y = last(b); return (byScore && rank(y) - rank(x)) || newer(x, y); });
-  $('found').textContent = shown.length + '가지';
-  var grid = $('grid'), year = ''; grid.textContent = '';
-  shown.forEach(function (w) {
-    var g = last(w), y = g.date.slice(0, 4);
-    // 최근 순으로 볼 때만 해마다 제목을 넣는다. 여러 해에 마신 와인은 가장 최근에 마신 해에 들어간다.
-    if (!byScore && y !== year) {
-      year = y;
-      grid.append(h('h2', { cls:'year' }, document.createTextNode(y + '년'), h('span', { text: shown.filter(function (x) { return last(x).date.slice(0, 4) === y; }).length + '가지' })));
+  shown.sort(function (a, b) { var x = a.logs[0], y = b.logs[0]; return (byScore && rank(y) - rank(x)) || newer(x, y); });
+  $('found').textContent = shown.filter(function (x, i) { return !shown.slice(0, i).some(function (o) { return o.w === x.w; }); }).length + '가지';
+  var grid = $('grid'), title = ''; grid.textContent = '';
+  shown.forEach(function (x) {
+    var w = x.w, g = x.logs[0];
+    if (!byScore && x.y !== title) {
+      title = x.y;
+      grid.append(h('h2', { cls:'year' }, document.createTextNode(title + '년'), h('span', { text: shown.filter(function (o) { return o.y === title; }).length + '가지' })));
     }
     grid.append(h('button', { cls:'card', onclick: function () { show(function () { detail(w.id); }); } }, picture(w),
-      h('div', {}, h('strong', { text: w.name }), h('small', { text: day(g.date) + ' · ' + (w.logs.length > 1 ? w.logs.length + '번 마심' : TYPES[w.type]) }), h('span', { cls:'scores' }, scoreLine(g, 'him'), scoreLine(g, 'her')))));
+      h('div', {}, h('strong', { text: w.name }), h('small', { text: day(g.date) + ' · ' + (x.logs.length > 1 ? x.logs.length + '번 마심' : TYPES[w.type]) }), h('span', { cls:'scores' }, scoreLine(g, 'him'), scoreLine(g, 'her')))));
   });
   if (!shown.length) grid.append(h('p', { cls:'none', style:'grid-column:1/-1', text: $('find').value.trim() ? '찾는 와인이 없어요.' : filter === 'both' ? '아직 둘 다 고른 와인이 없어요.' : '아직 기록이 없어요.' }));
 }
@@ -454,7 +483,7 @@ $('sort').onchange = render; $('find').oninput = render;
 
 // ==== 창 열고 닫기: 폰의 뒤로 가기로도 닫힌다 ====
 // sheetNo는 창 내용이 바뀔 때마다 커진다. 저장이 끝났을 때 사용자가 이미 다른 화면에 있으면 화면을 옮기지 않는다.
-var dlg = $('dlg'), view = $('view'), sheetNo = 0, drafts = {};
+var dlg = $('dlg'), view = $('view'), sheetNo = 0, viewNo = 0, drafts = {};
 function show(draw) { drafts = {}; draw(); dlg.showModal(); dlg.scrollTop = 0; document.body.classList.add('lock'); history.pushState({ sheet: 1 }, ''); }
 function hide() { history.back(); }
 window.addEventListener('popstate', function () {
@@ -465,10 +494,19 @@ window.addEventListener('popstate', function () {
 [dlg, view].forEach(function (d) { d.addEventListener('cancel', function (e) { if (e.target !== d) return; e.preventDefault(); hide(); }); });
 $('viewClose').onclick = hide;
 // 옆으로 쓸어서 그날 사진을 넘겨 본다.
-function openPhotos(photos, i) {
-  var reel = $('reel'); reel.textContent = '';
+// w를 주면 보고 있는 사진을 그 와인의 대표로 바꾸는 버튼이 나온다.
+function openPhotos(photos, i, w, done) {
+  var reel = $('reel'), btn = $('cover'), err = $('coverErr'), mine = ++viewNo, busy = false; reel.textContent = ''; err.textContent = '';
+  function now() { return photos[Math.min(photos.length - 1, Math.max(0, Math.round(reel.scrollLeft / (reel.clientWidth || 1))))]; }
+  function draw() { if (busy || !w) return; var on = now().ref === wineOf(w.id).photo; btn.disabled = on; btn.textContent = on ? '지금 대표 사진이에요' : '대표 사진으로 하기'; }
+  btn.hidden = !w; reel.onscroll = w ? draw : null;
+  btn.onclick = function () {
+    var p = now(); busy = true; btn.disabled = true; btn.textContent = '바꾸는 중…'; err.textContent = '';
+    run(save('setCover', { wine: w.id, photo: p.ref }), function () { done(); if (view.open && mine === viewNo) hide(); },
+      function (m) { if (mine !== viewNo || !view.open) return; busy = false; err.textContent = m; draw(); });
+  };
   photos.forEach(function (p, n) { reel.append(fill(h('img', { alt: '그날 사진 ' + (n + 1) }), p, true)); });
-  view.showModal(); history.pushState({ sheet: 2 }, ''); reel.scrollLeft = i * reel.clientWidth;
+  view.showModal(); history.pushState({ sheet: 2 }, ''); reel.scrollLeft = i * reel.clientWidth; if (w) draw();
 }
 function nav(title, left, onleft, right, onright) {
   return h('div', { cls:'nav' }, h('button', { type:'button', text: left, cls: left === '←' ? 'back' : null, 'aria-label': left === '←' ? '목록으로 돌아가기' : null, onclick: onleft }), h('h2', { text: title }),
@@ -518,14 +556,14 @@ var NO_SCORE = '점수를 매겨 주세요.';
 
 // ==== 그날 사진 줄 ====
 // 적는 화면(edit)에서는 뺄 수 있고 저장할 때 올린다. 자세히 보기에서는 눌러서 크게 보고, onadd로 바로 올린다.
-function photoStrip(photos, edit, err, onadd) {
+function photoStrip(photos, edit, err, onadd, w, done) {
   var box = h('div', { cls:'strip' });
   function draw() {
     box.textContent = '';
     photos.forEach(function (p, i) {
       var img = fill(h('img', { alt: edit ? '그날 사진 ' + (i + 1) : '' }), p, false);
       box.append(edit ? h('span', { cls:'shot' }, img, h('button', { type:'button', cls:'x', 'aria-label':'사진 ' + (i + 1) + ' 빼기', onclick: function () { photos.splice(i, 1); draw(); } }))
-        : h('button', { type:'button', cls:'shot', 'aria-label':'그날 사진 ' + (i + 1) + ' 크게 보기', onclick: function () { openPhotos(photos, i); } }, img));
+        : h('button', { type:'button', cls:'shot', 'aria-label':'그날 사진 ' + (i + 1) + ' 크게 보기', onclick: function () { openPhotos(photos, i, w, done); } }, img));
     });
     if (photos.length >= MAX_PHOTOS) return;
     var hint = h('span', { text: photos.length ? '더하기' : '사진 넣기' });
@@ -582,7 +620,7 @@ function logView(w, g) {
   function again() { detail(w.id, true); }
   var box = h('section', { cls:'drink' }, h('h3', {}, h('span', { text: day(g.date, true) }), h('button', { text:'이날 수정', onclick: function () { logForm(w, g); } })),
     facts(g, [['shop', '구매처'], ['price', '가격'], ['place', '마신 곳'], ['food', '같이 먹은 것']]),
-    photoStrip(asPhotos(g.photos), false, perr, function (fresh, fail) { run(uploadAll(fresh).then(function (refs) { return save('addPhotos', { id: g.id, add: refs }); }), again, fail); }), perr);
+    photoStrip(asPhotos(g.photos), false, perr, function (fresh, fail) { run(uploadAll(fresh).then(function (refs) { return save('addPhotos', { id: g.id, add: refs }); }), again, fail); }, w, again), perr);
   function card(p) {
     var r = g[p];
     return h('section', { cls:'review' }, h('h3', {}, pointView(r.score, p), p === who ? h('button', { text:'고치기', onclick: function () { drafts[g.id] = Object.assign({}, r); again(); } }) : null),
@@ -602,6 +640,48 @@ function logView(w, g) {
   else box.append(h('section', { cls:'review' }, h('h3', { text: MARKS[o] }), h('p', { cls:'hush', text: g[o] ? '평가를 남겼어요. 내 점수를 매기면 볼 수 있어요.' : '아직 평가하지 않았어요.' })));
   return box;
 }
+
+// ==== 이어서 평가하기 ====
+// 고른 해에서 내가 아직 점수를 안 매긴 날을 최근 것부터 하나씩 보여 준다. 저장하면 다음으로 넘어간다.
+function rateSheet() {
+  var list = [], at = 0, saved = 0, skipped = [], told = '';
+  wines.forEach(function (w) { w.logs.forEach(function (g) { if (!g[who] && (year === 'all' || yearOf(g) === year)) list.push(g); }); });
+  list = list.sort(newer).map(function (g) { return g.id; });
+  // 그사이 지워졌거나 다른 기기에서 평가한 것은 넘어간다.
+  function find(id) { var out = null; wines.forEach(function (w) { w.logs.forEach(function (g) { if (g.id === id && !g[who]) out = { w: w, g: g }; }); }); return out; }
+  function draw() {
+    var x = null, s = $('sheet');
+    while (at < list.length && !(x = find(list[at]))) at++;
+    sheetNo++; s.textContent = ''; dlg.scrollTop = 0;
+    var note = told ? h('p', { cls:'told', role:'status', text: told }) : null; told = '';
+    if (!x) {
+      s.append.apply(s, [nav('', '닫기', hide), note, h('div', { cls:'end' }, h('h2', { text: skipped.length ? '끝까지 봤어요' : '모두 평가했어요' }),
+        h('p', { cls:'meta', text: saved + '병을 평가했어요.' + (skipped.length ? ' 건너뛴 와인이 ' + skipped.length + '병 있어요.' : '') })),
+        skipped.length ? h('button', { cls:'main', text:'건너뛴 와인 다시 보기', onclick: function () { list = skipped; skipped = []; at = 0; draw(); } }) : null,
+        h('button', { cls: skipped.length ? 'main soft' : 'main', text:'목록으로', onclick: hide })].filter(Boolean));
+      return;
+    }
+    var w = x.w, g = x.g, draft = drafts[g.id] = drafts[g.id] || blank(), err = errLine();
+    var bar = nav((at + 1) + ' / ' + list.length, '닫기', hide, '건너뛰기', function () { skipped.push(g.id); at++; draw(); }), skip = bar.lastChild;
+    var strip = g.photos.length ? h('div', { cls:'strip' }) : null, photos = asPhotos(g.photos);
+    photos.forEach(function (p, i) { strip.append(h('button', { type:'button', cls:'shot', 'aria-label':'그날 사진 ' + (i + 1) + ' 크게 보기', onclick: function () { openPhotos(photos, i); } }, fill(h('img', { alt:'' }), p, false))); });
+    var btn = h('button', { cls:'main', text:'저장하고 다음', onclick: function () {
+      if (draft.score === null) { err.textContent = NO_SCORE; return; }
+      btn.disabled = skip.disabled = true; btn.textContent = '저장하는 중…'; err.textContent = '';
+      run(save('review', { id: g.id, who: who, review: draft }), function () {
+        delete drafts[g.id]; saved++; at++;
+        var o = other(), now = (wineOf(w.id) || { logs: [] }).logs.filter(function (n) { return n.id === g.id; })[0];
+        if (now && now[who] && now[o]) told = '방금 ' + w.name + ': ' + ['him', 'her'].map(function (p) { return MARKS[p] + ' ' + now[p].score; }).join(' · ');
+        draw();
+      }, function (m) { btn.disabled = skip.disabled = false; btn.textContent = '저장하고 다음'; err.textContent = m; });
+    } });
+    s.append.apply(s, [bar, note, picture(w, 'big rated'), h('h2', { cls:'title', text: w.name }), w.orig ? h('p', { cls:'orig', lang:'en', text: w.orig }) : null,
+      h('p', { cls:'meta', text: day(g.date, true) + ' · ' + TYPES[w.type] }), facts(g, [['place', '마신 곳'], ['food', '같이 먹은 것']]), strip,
+      h('section', { cls:'review', style:'margin-top:16px' }, h('h3', { text: NAMES[who] + '의 평가' }), reviewFields(draft), err, btn)].filter(Boolean));
+  }
+  draw();
+}
+$('rate').onclick = function () { show(rateSheet); };
 
 // ==== 적는 칸들. ui에는 라벨에서 읽은 값을 칸에 넣는 함수가 모인다 ====
 function field(d, key, label, attrs, ui) {
@@ -683,7 +763,7 @@ function newForm(wish) {
         return save('addWine', { wine: plain(d, ref), log: Object.assign({}, g, { photos: refs }), who: me, review: draft, wish: wish ? wish.id : '' });
       }); });
     },
-    function () { tab = 'had'; filter = 'all'; $('find').value = ''; hide(); });
+    function () { tab = 'had'; filter = 'all'; year = 'all'; $('find').value = ''; hide(); });
 }
 // 와인 이름, 종류처럼 변하지 않는 것만 고친다.
 function wineForm(w) {
